@@ -1,5 +1,6 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import './App.css'
+import { useI18n } from './i18n.js'
 
 function createEmptyItem() {
   return { id: crypto.randomUUID(), value: '' }
@@ -22,7 +23,122 @@ function buildSheet(values) {
   }))
 }
 
+const SCRATCH_PATTERNS = [
+  'radial-gradient(circle at 18% 28%, rgba(255,255,255,0.16) 0 12%, transparent 13%), radial-gradient(circle at 76% 72%, rgba(0,0,0,0.12) 0 10%, transparent 11%), linear-gradient(155deg, #b8aea4 0%, #8f857c 46%, #736a62 100%)',
+  'radial-gradient(circle at 72% 22%, rgba(255,255,255,0.14) 0 10%, transparent 11%), radial-gradient(circle at 28% 78%, rgba(0,0,0,0.1) 0 14%, transparent 15%), linear-gradient(140deg, #a9a097 0%, #857c73 48%, #6a6159 100%)',
+  'radial-gradient(circle at 24% 70%, rgba(255,255,255,0.14) 0 11%, transparent 12%), radial-gradient(circle at 82% 35%, rgba(0,0,0,0.1) 0 9%, transparent 10%), linear-gradient(165deg, #b2a89f 0%, #8a8178 44%, #6f6660 100%)',
+]
+
+function ScratchCard({ card, index, onReveal }) {
+  const { t } = useI18n()
+  const [phase, setPhase] = useState('idle')
+  const [particles, setParticles] = useState([])
+  const timersRef = useRef([])
+
+  useEffect(() => {
+    return () => {
+      timersRef.current.forEach(clearTimeout)
+    }
+  }, [])
+
+  function triggerReveal() {
+    if (card.revealed || phase !== 'idle') return
+
+    const nextParticles = Array.from({ length: 18 }, (_, i) => {
+      const angle = (Math.PI * 2 * i) / 18 + (Math.random() - 0.5) * 0.5
+      const distance = 28 + Math.random() * 55
+      const size = 5 + Math.random() * 8
+      return {
+        id: `${card.id}-p-${i}-${Math.random().toString(36).slice(2, 7)}`,
+        x: Math.cos(angle) * distance,
+        y: Math.sin(angle) * distance - 12,
+        rot: (Math.random() - 0.5) * 260,
+        size,
+        delay: Math.random() * 90,
+        tone: i % 3,
+      }
+    })
+
+    setParticles(nextParticles)
+    setPhase('scratching')
+
+    // Reveal the content partway through the peel so it feels like scratching.
+    const revealTimer = setTimeout(() => {
+      onReveal(card.id)
+    }, 650)
+
+    const cleanupTimer = setTimeout(() => {
+      setParticles([])
+      setPhase('gone')
+    }, 1100)
+
+    timersRef.current.push(revealTimer, cleanupTimer)
+  }
+
+  const coverStyle = {
+    backgroundImage: SCRATCH_PATTERNS[index % SCRATCH_PATTERNS.length],
+  }
+
+  const isScratching = phase === 'scratching'
+  const isRevealed = card.revealed
+
+  return (
+    <div className={['scratch-card', isScratching ? 'is-scratching' : ''].join(' ').trim()}>
+      <div className="scratch-content" aria-hidden={!isRevealed}>
+        <span className={['scratch-value', isScratching || isRevealed ? 'scratch-value-revealed' : ''].join(' ').trim()}>
+          {card.value}
+        </span>
+      </div>
+
+      <div className="scratch-dust" aria-hidden="true">
+        {particles.map((particle) => (
+          <span
+            key={particle.id}
+            className={`scratch-particle tone-${particle.tone}`}
+            style={{
+              '--x': `${particle.x}px`,
+              '--y': `${particle.y}px`,
+              '--rot': `${particle.rot}deg`,
+              '--size': `${particle.size}px`,
+              '--delay': `${particle.delay}ms`,
+            }}
+          />
+        ))}
+      </div>
+
+      <button
+        type="button"
+        className={[
+          'scratch-cover',
+          isRevealed && !isScratching ? 'scratch-cover-revealed' : '',
+          isScratching ? 'scratch-cover-scratching' : '',
+        ]
+          .filter(Boolean)
+          .join(' ')}
+        onClick={triggerReveal}
+        disabled={isRevealed || isScratching}
+        aria-label={
+          isRevealed
+            ? t('revealedItem', index + 1, card.value)
+            : t('scratchItem', index + 1)
+        }
+        style={coverStyle}
+      >
+        <span className="scratch-cover-shimmer" aria-hidden="true" />
+        <span className="scratch-cover-noise" aria-hidden="true" />
+        <span className="scratch-cover-inner">
+          <span className="scratch-cover-mark">?</span>
+          <span className="scratch-cover-text">
+            {isScratching ? t('scratching') : t('scratchHere')}
+          </span>
+        </span>
+      </button>
+    </div>
+  )
+}
+
 export default function App() {
+  const { t } = useI18n()
   const [items, setItems] = useState([createEmptyItem()])
   const [sheet, setSheet] = useState(null)
 
@@ -86,58 +202,39 @@ export default function App() {
         <div className="card card-wide">
           <div className="sheet-header">
             <div>
-              <p className="eyebrow">Raspadinha</p>
-              <h1>Sua cartela</h1>
-              <p className="description">
-                Clique em um quadrado para raspar e revelar o que tem por baixo.
-              </p>
+              <p className="eyebrow">{t('appName')}</p>
+              <h1>{t('sheetTitle')}</h1>
+              <p className="description">{t('sheetDescription')}</p>
             </div>
             <p className="progress" aria-live="polite">
-              {revealedCount} de {sheet.length} revelados
+              {t('revealedProgress', {
+                revealed: revealedCount,
+                total: sheet.length,
+              })}
             </p>
           </div>
 
-          <div className="scratch-grid" aria-label="Cartela de raspadinha">
+          <div className="scratch-grid" aria-label={t('sheetAriaLabel')}>
             {sheet.map((card, index) => (
-              <div className="scratch-card" key={card.id}>
-                <div className="scratch-content" aria-hidden={!card.revealed}>
-                  <span className="scratch-value">{card.value}</span>
-                </div>
-                <button
-                  type="button"
-                  className={[
-                    'scratch-cover',
-                    card.revealed ? 'scratch-cover-revealed' : '',
-                  ]
-                    .filter(Boolean)
-                    .join(' ')}
-                  onClick={() => revealCard(card.id)}
-                  disabled={card.revealed}
-                  aria-label={
-                    card.revealed
-                      ? `Item ${index + 1} revelado: ${card.value}`
-                      : `Raspar item ${index + 1}`
-                  }
-                >
-                  <span className="scratch-cover-inner">
-                    <span className="scratch-cover-mark">?</span>
-                    <span className="scratch-cover-text">Raspe aqui</span>
-                  </span>
-                </button>
-              </div>
+              <ScratchCard
+                key={card.id}
+                card={card}
+                index={index}
+                onReveal={revealCard}
+              />
             ))}
           </div>
 
           <div className="actions">
             <button type="button" className="button button-secondary" onClick={resetSheet}>
-              Voltar e editar
+              {t('backToEdit')}
             </button>
             <div className="actions-right">
               <button type="button" className="button button-secondary" onClick={reshuffle}>
-                Embaralhar
+                {t('shuffle')}
               </button>
               <button type="button" className="button button-primary" onClick={revealAll}>
-                Revelar tudo
+                {t('revealAll')}
               </button>
             </div>
           </div>
@@ -149,19 +246,16 @@ export default function App() {
   return (
     <main className="page">
       <div className="card">
-        <p className="eyebrow">Raspadinha</p>
-        <h1>Crie sua cartela</h1>
-        <p className="description">
-          Adicione os textos que vão aparecer nas raspadinhas. Você pode incluir
-          quantos itens quiser.
-        </p>
+        <p className="eyebrow">{t('appName')}</p>
+        <h1>{t('createTitle')}</h1>
+        <p className="description">{t('createDescription')}</p>
 
         <form className="form" onSubmit={handleSubmit}>
           <div className="items">
             {items.map((item, index) => (
               <div className="item-row" key={item.id}>
                 <label className="field" htmlFor={`item-${item.id}`}>
-                  <span className="field-label">Item {index + 1}</span>
+                  <span className="field-label">{t('itemLabel', index + 1)}</span>
                   <input
                     id={`item-${item.id}`}
                     className="input"
@@ -170,7 +264,7 @@ export default function App() {
                     onChange={(event) =>
                       handleItemChange(item.id, event.target.value)
                     }
-                    placeholder="Ex.: Vale um café"
+                    placeholder={t('itemPlaceholder')}
                     maxLength={120}
                   />
                 </label>
@@ -178,8 +272,8 @@ export default function App() {
                   type="button"
                   className="icon-button"
                   onClick={() => removeItem(item.id)}
-                  aria-label={`Remover item ${index + 1}`}
-                  title="Remover item"
+                  aria-label={t('removeItem', index + 1)}
+                  title={t('removeItem', index + 1)}
                 >
                   ×
                 </button>
@@ -189,10 +283,10 @@ export default function App() {
 
           <div className="actions">
             <button type="button" className="button button-secondary" onClick={addItem}>
-              + Adicionar item
+              {t('addItem')}
             </button>
             <button type="submit" className="button button-primary" disabled={!hasItems}>
-              Gerar cartela
+              {t('generateSheet')}
             </button>
           </div>
         </form>
